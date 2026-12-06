@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   GoogleLogin,
   type CredentialResponse,
@@ -11,14 +11,13 @@ import {
   Eye,
   EyeOff,
   Flame,
+  ArrowLeft,
+  ShoppingBag,
 } from "lucide-react";
 
 import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
-
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  "https://pythonfastapi-production-f08a.up.railway.app";
+import { API_BASE_URL } from "../config";
 
 type UserData = {
   id: number;
@@ -40,8 +39,11 @@ const TAGLINES = [
 
 function Registerpage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const location = useLocation();
+  const { completeAuthSuccess, pendingAction } = useAuth();
   const toast = useToast();
+
+  const stateFrom = (location.state as { from?: string } | null)?.from || null;
 
   const [formData, setFormData] = useState({
     name: "",
@@ -51,6 +53,7 @@ function Registerpage() {
 
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [taglineIndex, setTaglineIndex] = useState(0);
 
   useEffect(() => {
@@ -61,18 +64,32 @@ function Registerpage() {
     return () => window.clearInterval(interval);
   }, []);
 
+  const isBusy = loading || googleLoading;
+
   // =====================================================
   // SAVE AUTHENTICATION
   // =====================================================
 
   const saveUser = (
     user: UserData,
-    accessToken: string,
-    _message: string
+    accessToken: string
   ) => {
-    login(user, accessToken);
-    // Direct login into website without blocking alert
-    navigate("/home", { replace: true });
+    const { targetPath, resumedItem } = completeAuthSuccess(
+      user,
+      accessToken,
+      true,
+      stateFrom
+    );
+
+    if (resumedItem) {
+      toast.success(
+        `Account ready! ${resumedItem.name} has been added to your cart.`
+      );
+    } else {
+      toast.success(`Welcome to Savory Haven, ${user.name || "Friend"}!`);
+    }
+
+    navigate(targetPath, { replace: true });
   };
 
   // =====================================================
@@ -82,15 +99,17 @@ function Registerpage() {
   const handleGoogleLogin = async (
     credentialResponse: CredentialResponse
   ) => {
+    if (isBusy) return;
+
     if (!credentialResponse.credential) {
       toast.error("Google login failed: No token received");
       return;
     }
 
-    setLoading(true);
+    setGoogleLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/google-login`, {
+      const response = await fetch(`${API_BASE_URL}/google-login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -112,14 +131,13 @@ function Registerpage() {
 
       saveUser(
         data.user,
-        data.access_token,
-        data.message || "Google Login Successful"
+        data.access_token
       );
     } catch (error) {
       console.error("Google Login Error:", error);
       toast.error("Unable to connect to server");
     } finally {
-      setLoading(false);
+      setGoogleLoading(false);
     }
   };
 
@@ -144,6 +162,7 @@ function Registerpage() {
     e: React.FormEvent<HTMLFormElement>
   ) => {
     e.preventDefault();
+    if (isBusy) return;
 
     const name = formData.name.trim();
     const email = formData.email.trim();
@@ -151,6 +170,16 @@ function Registerpage() {
 
     if (!name || !email || !password) {
       toast.warning("Please fill all fields");
+      return;
+    }
+
+    if (name.length < 2) {
+      toast.warning("Please enter your full name");
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.warning("Please enter a valid email address");
       return;
     }
 
@@ -162,7 +191,7 @@ function Registerpage() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/register`, {
+      const response = await fetch(`${API_BASE_URL}/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password }),
@@ -184,8 +213,7 @@ function Registerpage() {
 
       saveUser(
         data.user,
-        data.access_token,
-        data.message || "Registration successful"
+        data.access_token
       );
     } catch (error) {
       console.error("Register Error:", error);
@@ -216,14 +244,19 @@ function Registerpage() {
 
           <div className="relative z-10 max-w-md mx-auto lg:mx-0">
 
-            <div className="flex items-center gap-3 mb-10 fade-in-up" style={{ animationDelay: "0ms" }}>
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center font-bold shadow-lg">
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="flex items-center gap-3 mb-10 fade-in-up text-left group"
+              style={{ animationDelay: "0ms" }}
+            >
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center font-bold shadow-lg group-hover:scale-105 transition">
                 S
               </div>
-              <span className="text-sm tracking-wide text-orange-200/80">
+              <span className="text-sm tracking-wide text-orange-200/80 group-hover:text-orange-100 transition">
                 Savory Haven
               </span>
-            </div>
+            </button>
 
             <h1
               className="font-display text-4xl sm:text-5xl leading-[1.08] mb-6 fade-in-up"
@@ -255,7 +288,9 @@ function Registerpage() {
                 Already have an account with us?{" "}
                 <button
                   type="button"
-                  onClick={() => navigate("/")}
+                  onClick={() =>
+                    navigate("/login", { state: location.state })
+                  }
                   className="text-orange-300 font-semibold hover:text-orange-200 underline underline-offset-2"
                 >
                   Log in instead
@@ -277,13 +312,35 @@ function Registerpage() {
             style={{ animationDelay: "120ms" }}
           >
 
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#7A6A5E] hover:text-orange-600 mb-6 transition"
+            >
+              <ArrowLeft size={16} />
+              Back to Home
+            </button>
+
             <h2 className="font-display text-3xl text-[#2A1810] mb-2">
               Create your account
             </h2>
 
-            <p className="text-[#7A6A5E] mb-9">
+            <p className="text-[#7A6A5E] mb-6">
               Join us and start ordering in minutes.
             </p>
+
+            {pendingAction?.item && (
+              <div className="mb-6 flex items-center gap-3 p-3.5 rounded-2xl bg-orange-50 border border-orange-200 text-sm text-[#2A1810]">
+                <ShoppingBag size={18} className="text-orange-600 shrink-0" />
+                <span>
+                  Create an account to add{" "}
+                  <strong className="text-orange-700">
+                    {pendingAction.item.name}
+                  </strong>{" "}
+                  to your cart automatically.
+                </span>
+              </div>
+            )}
 
             {/* NAME */}
 
@@ -304,7 +361,7 @@ function Registerpage() {
                   placeholder="Your name"
                   value={formData.name}
                   onChange={handleChange}
-                  disabled={loading}
+                  disabled={isBusy}
                   autoComplete="name"
                   required
                   className="w-full pl-7 pb-3 bg-transparent border-b-2 border-[#E8DDD0] outline-none text-[#2A1810] placeholder:text-[#7A6A5E] focus:border-orange-500 transition-colors disabled:opacity-60"
@@ -331,7 +388,7 @@ function Registerpage() {
                   placeholder="you@example.com"
                   value={formData.email}
                   onChange={handleChange}
-                  disabled={loading}
+                  disabled={isBusy}
                   autoComplete="email"
                   required
                   className="w-full pl-7 pb-3 bg-transparent border-b-2 border-[#E8DDD0] outline-none text-[#2A1810] placeholder:text-[#7A6A5E] focus:border-orange-500 transition-colors disabled:opacity-60"
@@ -358,7 +415,7 @@ function Registerpage() {
                   placeholder="At least 6 characters"
                   value={formData.password}
                   onChange={handleChange}
-                  disabled={loading}
+                  disabled={isBusy}
                   autoComplete="new-password"
                   required
                   className="w-full pl-7 pr-9 pb-3 bg-transparent border-b-2 border-[#E8DDD0] outline-none text-[#2A1810] placeholder:text-[#7A6A5E] focus:border-orange-500 transition-colors disabled:opacity-60"
@@ -390,11 +447,15 @@ function Registerpage() {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={isBusy}
               className="relative w-full overflow-hidden bg-gradient-to-r from-orange-600 to-red-500 text-white py-3.5 rounded-2xl font-semibold shadow-lg shadow-orange-600/20 disabled:opacity-70 disabled:cursor-not-allowed group"
             >
               <span className="relative z-10">
-                {loading ? "Creating account..." : "Create account"}
+                {googleLoading
+                  ? "Signing in with Google..."
+                  : loading
+                  ? "Creating account..."
+                  : "Create account"}
               </span>
               <span className="shine" />
             </button>
@@ -411,7 +472,14 @@ function Registerpage() {
 
             {/* GOOGLE */}
 
-            <div className="flex justify-center">
+            <div
+              className={`flex justify-center transition-all ${
+                isBusy
+                  ? "opacity-40 blur-[1.5px] grayscale pointer-events-none select-none"
+                  : ""
+              }`}
+              aria-disabled={isBusy}
+            >
               <GoogleLogin
                 onSuccess={handleGoogleLogin}
                 onError={() => toast.error("Google login failed")}
@@ -424,8 +492,10 @@ function Registerpage() {
               Already have an account?{" "}
               <button
                 type="button"
-                onClick={() => navigate("/")}
-                disabled={loading}
+                onClick={() =>
+                  navigate("/login", { state: location.state })
+                }
+                disabled={isBusy}
                 className="text-orange-800 font-semibold hover:text-orange-900 disabled:opacity-50"
               >
                 Log in

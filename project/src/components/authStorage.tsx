@@ -9,6 +9,8 @@
 // working correctly no matter which one the session lives in.
 // =========================================================
 
+import { PENDING_ACTION_KEY } from "./authRedirect";
+
 const TOKEN_KEY = "access_token";
 const USER_KEY = "user";
 
@@ -24,6 +26,10 @@ export function getAuthToken(): string | null {
     localStorage.getItem(TOKEN_KEY) ||
     sessionStorage.getItem(TOKEN_KEY)
   );
+}
+
+export function isRememberMeSession(): boolean {
+  return !!localStorage.getItem(TOKEN_KEY);
 }
 
 export function getAuthUser(): StoredUser {
@@ -43,8 +49,6 @@ export function setAuthSession(
   user: StoredUser,
   rememberMe: boolean
 ) {
-  // Dono storages pehle clear kar dein, taaki purana/duplicate
-  // session kahi reh na jaye.
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
@@ -61,6 +65,7 @@ export function clearAuthSession() {
   localStorage.removeItem(USER_KEY);
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(PENDING_ACTION_KEY);
 }
 
 export function getAuthHeaders(): Record<string, string> {

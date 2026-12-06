@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { Heart, ShoppingCart, Trash2 } from "lucide-react";
 import type { CartItem } from "./FullMenu";
-import { getAuthHeaders, getAuthUser } from "./authStorage";
+import { getAuthHeaders } from "./authStorage";
+import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
-
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  "https://pythonfastapi-production-f08a.up.railway.app";
+import { API_BASE_URL } from "../config";
 
 type FavoriteItem = {
   id: number;
@@ -23,13 +21,13 @@ type FavouritesProps = {
 
 function Favourites({ cartItems, setCartItems }: FavouritesProps) {
   const toast = useToast();
+  const { currentUser, logout } = useAuth();
   const [favorites, setFavorites] = useState<FavoriteItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [removingKey, setRemovingKey] = useState<string | null>(null);
 
-  const user = getAuthUser();
   const fetchFavorites = async () => {
-    if (!user.email) {
+    if (!currentUser?.email) {
       setFavorites([]);
       setLoading(false);
       return;
@@ -37,9 +35,15 @@ function Favourites({ cartItems, setCartItems }: FavouritesProps) {
 
     try {
       const response = await fetch(
-        `${API_URL}/favorites/${encodeURIComponent(user.email)}`,
+        `${API_BASE_URL}/favorites/${encodeURIComponent(currentUser.email)}`,
         { headers: getAuthHeaders() }
       );
+
+      if (response.status === 401) {
+        toast.warning("Session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const data = await response.json();
 
@@ -60,7 +64,7 @@ function Favourites({ cartItems, setCartItems }: FavouritesProps) {
 
   useEffect(() => {
     fetchFavorites();
-  }, []);
+  }, [currentUser?.email]);
 
   // =========================================================
   // REMOVE FROM FAVORITES
@@ -71,7 +75,7 @@ function Favourites({ cartItems, setCartItems }: FavouritesProps) {
 
     try {
       const response = await fetch(
-        `${API_URL}/favorites/${encodeURIComponent(foodKey)}`,
+        `${API_BASE_URL}/favorites/${encodeURIComponent(foodKey)}`,
         {
           method: "DELETE",
           headers: getAuthHeaders(),

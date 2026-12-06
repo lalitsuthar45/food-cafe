@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 
 import {
   Routes,
@@ -20,6 +20,10 @@ import Loginpage from "./components/Loginpage";
 import Registerpage from "./components/Registerpage";
 
 import { AuthProvider, useAuth } from "./components/AuthContext";
+import {
+  getSafeRedirectPath,
+  type PendingCartItem,
+} from "./components/authRedirect";
 import CookieConsent from "./components/CookieConsent";
 import { trackPageView } from "./components/analytics";
 
@@ -63,6 +67,7 @@ type HomePageProps = {
   cartItems: CartItem[];
   setCartItems: React.Dispatch<React.SetStateAction<CartItem[]>>;
   isMenuOpen: boolean;
+  initialSection?: "about" | "gallery" | "contact";
 };
 
 // =========================================================
@@ -71,7 +76,7 @@ type HomePageProps = {
 
 function PageLoader() {
   return (
-    <div className="min-h-screen pt-24 px-4 bg-orange-50 dark:bg-slate-950">
+    <div className="min-h-screen pt-24 px-4 bg-[#FFF8F0] dark:bg-slate-950">
       <div className="max-w-6xl mx-auto space-y-6 animate-pulse">
         <div className="h-10 w-56 rounded-xl bg-orange-200 dark:bg-slate-800" />
         <div className="grid md:grid-cols-3 gap-6">
@@ -85,19 +90,20 @@ function PageLoader() {
 }
 
 // =========================================================
-// SCROLL TO TOP
+// SCROLL & ANALYTICS
 // =========================================================
 
 function ScrollToTop() {
   const location = useLocation();
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-
-    // SPA hai, isliye har route change pe Google Analytics ko
-    // manually batana padta hai ki naya "page view" hua hai.
-    // (Agar user ne consent nahi diya, trackPageView khud hi
-    // kuch nahi karega.)
+    if (
+      location.pathname !== "/about" &&
+      location.pathname !== "/gallery" &&
+      location.pathname !== "/contact"
+    ) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
     trackPageView(location.pathname);
   }, [location.pathname]);
 
@@ -105,14 +111,25 @@ function ScrollToTop() {
 }
 
 // =========================================================
-// HOME PAGE
+// HOME PAGE (Public — accessible to guests and users)
 // =========================================================
 
 function HomePage({
   cartItems,
   setCartItems,
   isMenuOpen,
+  initialSection,
 }: HomePageProps) {
+  useEffect(() => {
+    if (!initialSection) return;
+    const timer = window.setTimeout(() => {
+      document
+        .getElementById(initialSection)
+        ?.scrollIntoView({ behavior: "smooth" });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [initialSection]);
+
   return (
     <main
       className={`page-transition pt-16 transition-transform duration-300 ${
@@ -132,28 +149,51 @@ function HomePage({
 }
 
 // =========================================================
-// PUBLIC ROUTE (reads auth from context now, not props)
+// GUEST-ONLY ROUTE (/login and /register)
+// Authenticated users are redirected cleanly to intended path.
 // =========================================================
 
-function PublicRoute({ children }: { children: React.ReactNode }) {
-  const { currentUser } = useAuth();
+function GuestOnlyRoute({ children }: { children: React.ReactNode }) {
+  const { currentUser, authLoading } = useAuth();
+  const location = useLocation();
+
+  if (authLoading) {
+    return <PageLoader />;
+  }
 
   if (currentUser) {
-    return <Navigate to="/home" replace />;
+    const rawFrom = (location.state as { from?: string } | null)?.from;
+    const safeTarget = getSafeRedirectPath(rawFrom, "/");
+    return <Navigate to={safeTarget} replace />;
   }
 
   return <>{children}</>;
 }
 
 // =========================================================
-// PROTECTED ROUTE
+// PROTECTED ROUTE (Authenticated Users)
 // =========================================================
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { currentUser } = useAuth();
+  const { currentUser, authLoading, isLoggingOut } = useAuth();
+  const location = useLocation();
+
+  if (authLoading) {
+    return <PageLoader />;
+  }
 
   if (!currentUser) {
-    return <Navigate to="/" replace />;
+    if (isLoggingOut) {
+      return <Navigate to="/" replace />;
+    }
+
+    const intendedPath = getSafeRedirectPath(
+      `${location.pathname}${location.search}`,
+      "/"
+    );
+    return (
+      <Navigate to="/login" state={{ from: intendedPath }} replace />
+    );
   }
 
   return <>{children}</>;
@@ -164,33 +204,40 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 // =========================================================
 
 function AdminRoute({ children }: { children: React.ReactNode }) {
-  const { currentUser } = useAuth();
+  const { currentUser, authLoading, isLoggingOut } = useAuth();
+  const location = useLocation();
 
-  // Login required
-  if (!currentUser) {
-    return <Navigate to="/" replace />;
+  if (authLoading) {
+    return <PageLoader />;
   }
 
-  // Admin required
-  if (currentUser.role !== "admin") {
-    return <Navigate to="/home" replace />;
+  if (!currentUser) {
+    if (isLoggingOut) {
+      return <Navigate to="/" replace />;
+    }
+
+    return (
+      <Navigate
+        to="/login"
+        state={{ from: location.pathname }}
+        replace
+      />
+    );
+  }
+
+  if (currentUser.role?.toLowerCase() !== "admin") {
+    return <Navigate to="/" replace />;
   }
 
   return <>{children}</>;
 }
 
 // =========================================================
-// APP ROUTES (everything that needs useAuth lives inside
-// AuthProvider, so it's split into its own component)
+// APP ROUTES
 // =========================================================
 
 function AppRoutes() {
-  const { authLoading } = useAuth();
-
-  // =======================================================
-  // CART — localStorage se restore hota hai, taaki refresh
-  // ya page reload ke baad bhi items bane rahein.
-  // =======================================================
+  const { registerCartHandlers } = useAuth();
 
   const [cartItems, setCartItems] = useState<CartItem[]>(() => {
     try {
@@ -205,11 +252,55 @@ function AppRoutes() {
     localStorage.setItem("cartItems", JSON.stringify(cartItems));
   }, [cartItems]);
 
-  const [isMenuOpen] = useState(false);
+  const addItemToCart = useCallback((item: PendingCartItem) => {
+    const qtyToAdd = item.quantity && item.quantity > 0 ? item.quantity : 1;
+    setCartItems((prevCartItems) => {
+      const existing = prevCartItems.find(
+        (cartItem) => cartItem.id === item.id
+      );
 
-  if (authLoading) {
-    return <PageLoader />;
-  }
+      let updated: CartItem[];
+      if (existing) {
+        updated = prevCartItems.map((cartItem) =>
+          cartItem.id === item.id
+            ? {
+                ...cartItem,
+                quantity: cartItem.quantity + qtyToAdd,
+                image: item.image || cartItem.image,
+              }
+            : cartItem
+        );
+      } else {
+        updated = [
+          ...prevCartItems,
+          {
+            id: item.id,
+            name: item.name,
+            price: item.price,
+            image: item.image,
+            quantity: qtyToAdd,
+          },
+        ];
+      }
+
+      localStorage.setItem("cartItems", JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCartItems([]);
+    localStorage.removeItem("cartItems");
+  }, []);
+
+  useEffect(() => {
+    registerCartHandlers({
+      addItem: addItemToCart,
+      clearCart,
+    });
+  }, [registerCartHandlers, addItemToCart, clearCart]);
+
+  const [isMenuOpen] = useState(false);
 
   return (
     <>
@@ -217,60 +308,141 @@ function AppRoutes() {
 
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          {/* LOGIN */}
+          {/* PUBLIC HOME PAGE */}
           <Route
             path="/"
             element={
-              <PublicRoute>
-                <Loginpage />
-              </PublicRoute>
+              <>
+                <Navbar cartItems={cartItems} />
+                <HomePage
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                  isMenuOpen={isMenuOpen}
+                />
+              </>
             }
           />
 
-          {/* REGISTER */}
-          <Route
-            path="/register"
-            element={
-              <PublicRoute>
-                <Registerpage />
-              </PublicRoute>
-            }
-          />
-
-          {/* HOME */}
           <Route
             path="/home"
             element={
-              <ProtectedRoute>
-                <>
-                  <Navbar cartItems={cartItems} />
-                  <HomePage
-                    cartItems={cartItems}
-                    setCartItems={setCartItems}
-                    isMenuOpen={isMenuOpen}
-                  />
-                </>
-              </ProtectedRoute>
+              <>
+                <Navbar cartItems={cartItems} />
+                <HomePage
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                  isMenuOpen={isMenuOpen}
+                />
+              </>
             }
           />
 
-          {/* FULL MENU */}
+          {/* PUBLIC SECTION ROUTES */}
+          <Route
+            path="/about"
+            element={
+              <>
+                <Navbar cartItems={cartItems} />
+                <HomePage
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                  isMenuOpen={isMenuOpen}
+                  initialSection="about"
+                />
+              </>
+            }
+          />
+
+          <Route
+            path="/gallery"
+            element={
+              <>
+                <Navbar cartItems={cartItems} />
+                <HomePage
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                  isMenuOpen={isMenuOpen}
+                  initialSection="gallery"
+                />
+              </>
+            }
+          />
+
+          <Route
+            path="/contact"
+            element={
+              <>
+                <Navbar cartItems={cartItems} />
+                <HomePage
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                  isMenuOpen={isMenuOpen}
+                  initialSection="contact"
+                />
+              </>
+            }
+          />
+
+          {/* PUBLIC MENU & FOOD DETAIL */}
+          <Route
+            path="/menu"
+            element={
+              <>
+                <Navbar cartItems={cartItems} />
+                <FullMenu
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                />
+              </>
+            }
+          />
+
           <Route
             path="/fullmenu"
             element={
-              <ProtectedRoute>
-                <>
-                  <Navbar cartItems={cartItems} />
-                  <FullMenu
-                    cartItems={cartItems}
-                    setCartItems={setCartItems}
-                  />
-                </>
-              </ProtectedRoute>
+              <>
+                <Navbar cartItems={cartItems} />
+                <FullMenu
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                />
+              </>
             }
           />
 
-          {/* CART */}
+          <Route
+            path="/food/:foodKey"
+            element={
+              <>
+                <Navbar cartItems={cartItems} />
+                <FoodDetail
+                  cartItems={cartItems}
+                  setCartItems={setCartItems}
+                />
+              </>
+            }
+          />
+
+          {/* GUEST AUTH PAGES */}
+          <Route
+            path="/login"
+            element={
+              <GuestOnlyRoute>
+                <Loginpage />
+              </GuestOnlyRoute>
+            }
+          />
+
+          <Route
+            path="/register"
+            element={
+              <GuestOnlyRoute>
+                <Registerpage />
+              </GuestOnlyRoute>
+            }
+          />
+
+          {/* PROTECTED USER ROUTES */}
           <Route
             path="/cart"
             element={
@@ -286,7 +458,21 @@ function AppRoutes() {
             }
           />
 
-          {/* PROFILE */}
+          <Route
+            path="/checkout"
+            element={
+              <ProtectedRoute>
+                <>
+                  <Navbar cartItems={cartItems} />
+                  <CartPage
+                    cartItems={cartItems}
+                    setCartItems={setCartItems}
+                  />
+                </>
+              </ProtectedRoute>
+            }
+          />
+
           <Route
             path="/profile"
             element={
@@ -299,7 +485,18 @@ function AppRoutes() {
             }
           />
 
-          {/* MY ORDERS */}
+          <Route
+            path="/my-orders"
+            element={
+              <ProtectedRoute>
+                <>
+                  <Navbar cartItems={cartItems} />
+                  <MyOrders />
+                </>
+              </ProtectedRoute>
+            }
+          />
+
           <Route
             path="/orders"
             element={
@@ -312,7 +509,6 @@ function AppRoutes() {
             }
           />
 
-          {/* RESERVATION */}
           <Route
             path="/reservation"
             element={
@@ -325,7 +521,18 @@ function AppRoutes() {
             }
           />
 
-          {/* FAVOURITES */}
+          <Route
+            path="/my-reservations"
+            element={
+              <ProtectedRoute>
+                <>
+                  <Navbar cartItems={cartItems} />
+                  <Reservation />
+                </>
+              </ProtectedRoute>
+            }
+          />
+
           <Route
             path="/favourites"
             element={
@@ -341,48 +548,39 @@ function AppRoutes() {
             }
           />
 
-          {/* FOOD DETAIL */}
-          <Route
-            path="/food/:foodKey"
-            element={
-              <ProtectedRoute>
-                <>
-                  <Navbar cartItems={cartItems} />
-                  <FoodDetail
-                    cartItems={cartItems}
-                    setCartItems={setCartItems}
-                  />
-                </>
-              </ProtectedRoute>
-            }
-          />
-
-          {/* ADMIN DASHBOARD */}
+          {/* ADMIN ROUTES */}
           <Route
             path="/admin"
             element={
               <AdminRoute>
-                <AdminDashboard />
+                <>
+                  <Navbar cartItems={cartItems} />
+                  <AdminDashboard />
+                </>
               </AdminRoute>
             }
           />
 
-          {/* ADMIN ORDERS */}
           <Route
             path="/admin/orders"
             element={
               <AdminRoute>
-                <AdminOrders />
+                <>
+                  <Navbar cartItems={cartItems} />
+                  <AdminOrders />
+                </>
               </AdminRoute>
             }
           />
 
-          {/* ADMIN RESERVATIONS */}
           <Route
             path="/admin/reservations"
             element={
               <AdminRoute>
-                <AdminReservations />
+                <>
+                  <Navbar cartItems={cartItems} />
+                  <AdminReservations />
+                </>
               </AdminRoute>
             }
           />

@@ -79,7 +79,7 @@ export default function Hero() {
 
         <div className="flex flex-wrap gap-4 mt-8">
           <button
-            onClick={() => navigate("/fullmenu")}
+            onClick={() => navigate("/menu")}
             className="group px-7 py-3.5 bg-gradient-to-r from-orange-600 to-red-500 text-white rounded-full font-bold shadow-xl hover:shadow-orange-500/40 transition-all hover:-translate-y-0.5 flex items-center gap-2"
           >
             Explore Menu

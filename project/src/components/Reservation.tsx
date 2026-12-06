@@ -13,9 +13,11 @@ import {
   Mail,
   CalendarRange,
 } from "lucide-react";
-import { getAuthHeaders, getAuthUser } from "./authStorage";
+import { getAuthHeaders } from "./authStorage";
+import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
 import ReservationSuccessModal from "./ReservationSuccessModal";
+import { API_BASE_URL } from "../config";
 
 type ReservationItem = {
   id: number;
@@ -40,7 +42,7 @@ type SuccessInfo = {
 };
 
 function Reservation() {
-  const user = getAuthUser();
+  const { currentUser, logout } = useAuth();
   const toast = useToast();
 
   // Form fields intentionally start empty (no auto-fill from the
@@ -64,23 +66,6 @@ function Reservation() {
   const [confirmCancelId, setConfirmCancelId] = useState<number | null>(null);
   const [successInfo, setSuccessInfo] = useState<SuccessInfo | null>(null);
 
-  const getApiUrl = () => {
-    if (
-      window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1"
-    ) {
-      return "http://10.201.230.252:8000";
-    }
-
-    return import.meta.env.VITE_API_URL;
-  };
-
-  // =========================
-  // AUTH HEADER
-  // Backend ke /reservations routes ko login token
-  // chahiye (Depends(get_current_user)). Token na bheja
-  // jaye to FastAPI "Not authenticated" bhej deta hai.
-  // =========================
   const handleChange = (
     e: React.ChangeEvent<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
@@ -90,7 +75,7 @@ function Reservation() {
   };
 
   const fetchReservations = async () => {
-    if (!user.email) {
+    if (!currentUser?.email) {
       setReservations([]);
       setPageLoading(false);
       return;
@@ -98,11 +83,17 @@ function Reservation() {
 
     try {
       const response = await fetch(
-        `${getApiUrl()}/reservations/${encodeURIComponent(user.email)}`,
+        `${API_BASE_URL}/reservations/${encodeURIComponent(currentUser.email)}`,
         {
           headers: getAuthHeaders(),
         }
       );
+
+      if (response.status === 401) {
+        toast.warning("Session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const data = await response.json();
 
@@ -123,12 +114,12 @@ function Reservation() {
 
   useEffect(() => {
     fetchReservations();
-  }, [user.email]);
+  }, [currentUser?.email]);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!user.email) {
+    if (!currentUser?.email) {
       toast.warning("Please login again");
       return;
     }
@@ -150,7 +141,7 @@ function Reservation() {
     }
 
     const reservationData = {
-      user_email: user.email,
+      user_email: currentUser.email,
       name: formData.name,
       phone: formData.phone,
       guests: Number(formData.guests),
@@ -164,7 +155,7 @@ function Reservation() {
     setLoading(true);
 
     try {
-      const response = await fetch(`${getApiUrl()}/reservations`, {
+      const response = await fetch(`${API_BASE_URL}/reservations`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -172,6 +163,12 @@ function Reservation() {
         },
         body: JSON.stringify(reservationData),
       });
+
+      if (response.status === 401) {
+        toast.warning("Session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const data = await response.json();
 
@@ -214,9 +211,8 @@ function Reservation() {
     setCancelLoadingId(reservationId);
 
     try {
-      // Backend route: PUT /reservations/{reservation_id}/cancel
       const response = await fetch(
-        `${getApiUrl()}/reservations/${reservationId}/cancel`,
+        `${API_BASE_URL}/reservations/${reservationId}/cancel`,
         {
           method: "PUT",
           headers: getAuthHeaders(),

@@ -94,7 +94,7 @@ export default function OrderSuccessModal({
           <button
             onClick={() => {
               onClose();
-              navigate("/orders");
+              navigate("/my-orders");
             }}
             className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl
               bg-gradient-to-r from-orange-600 to-red-500
@@ -109,7 +109,7 @@ export default function OrderSuccessModal({
           <button
             onClick={() => {
               onClose();
-              navigate("/home");
+              navigate("/");
             }}
             className="flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-xl
               bg-gray-100 dark:bg-slate-800

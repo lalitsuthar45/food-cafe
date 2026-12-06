@@ -6,13 +6,14 @@ import {
   ShoppingBag,
   MapPin,
   CreditCard,
-  Clock,
   XCircle,
   CheckCircle2,
   Package,
 } from "lucide-react";
-import { getAuthHeaders, getAuthUser } from "./authStorage";
+import { getAuthHeaders } from "./authStorage";
+import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
+import { API_BASE_URL } from "../config";
 
 type OrderItem = {
   food_name: string;
@@ -178,6 +179,7 @@ const foodInfo: Record<string, FoodInfo> = {
 
 function MyOrders() {
   const toast = useToast();
+  const { currentUser, logout } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [cancelLoadingId, setCancelLoadingId] =
@@ -188,27 +190,8 @@ function MyOrders() {
   // Currently opened food items
   const [openItems, setOpenItems] = useState<string[]>([]);
 
-  const user = getAuthUser();
-
-  const getApiUrl = () => {
-    if (
-      window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1"
-    ) {
-      return "http://10.201.230.252:8000";
-    }
-
-    return import.meta.env.VITE_API_URL;
-  };
-
-  // =========================
-  // AUTH HEADER
-  // Backend ke /orders route ko login token chahiye
-  // (Depends(get_current_user)). Token na bheja jaye to
-  // FastAPI seedha "Not authenticated" bhej deta hai.
-  // =========================
   const fetchOrders = async () => {
-    if (!user.email) {
+    if (!currentUser?.email) {
       setOrders([]);
       setLoading(false);
       return;
@@ -216,11 +199,17 @@ function MyOrders() {
 
     try {
       const response = await fetch(
-        `${getApiUrl()}/orders/${encodeURIComponent(user.email)}`,
+        `${API_BASE_URL}/orders/${encodeURIComponent(currentUser.email)}`,
         {
           headers: getAuthHeaders(),
         }
       );
+
+      if (response.status === 401) {
+        toast.warning("Your session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const data = await response.json();
 
@@ -235,7 +224,10 @@ function MyOrders() {
       const onlyMyOrders = safeOrders.filter((order: Order) => {
         if (!order.user_email) return true;
 
-        return order.user_email === user.email;
+        return (
+          order.user_email.toLowerCase() ===
+          currentUser.email.toLowerCase()
+        );
       });
 
       setOrders(onlyMyOrders);
@@ -249,7 +241,7 @@ function MyOrders() {
 
   useEffect(() => {
     fetchOrders();
-  }, [user.email]);
+  }, [currentUser?.email]);
 
   // =========================
   // TOGGLE FOOD DETAILS
@@ -280,12 +272,18 @@ function MyOrders() {
 
     try {
       const response = await fetch(
-        `${getApiUrl()}/orders/${orderId}/cancel`,
+        `${API_BASE_URL}/orders/${orderId}/cancel`,
         {
           method: "PUT",
           headers: getAuthHeaders(),
         }
       );
+
+      if (response.status === 401) {
+        toast.warning("Your session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const data = await response.json();
 

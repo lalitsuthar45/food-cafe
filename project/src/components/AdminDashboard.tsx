@@ -11,8 +11,10 @@ import {
   CalendarCheck,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { getAuthHeaders, getAuthUser } from "./authStorage";
+import { getAuthHeaders } from "./authStorage";
+import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
+import { API_BASE_URL } from "../config";
 
 type DashboardData = {
   total_users: number;
@@ -73,6 +75,7 @@ function CountUp({
 function AdminDashboard() {
   const navigate = useNavigate();
   const toast = useToast();
+  const { currentUser, logout } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -84,29 +87,24 @@ function AdminDashboard() {
     revenue: 0,
   });
 
-  const admin = getAuthUser();
-
-  const getApiUrl = () => {
-    if (
-      window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1"
-    ) {
-      return "http://10.201.230.252:8000";
-    }
-
-    return import.meta.env.VITE_API_URL;
-  };
+  const admin = currentUser || { name: "", email: "" };
 
   const fetchDashboard = async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
 
     try {
       const response = await fetch(
-        `${getApiUrl()}/admin/dashboard`,
+        `${API_BASE_URL}/admin/dashboard`,
         {
           headers: getAuthHeaders(),
         }
       );
+
+      if (response.status === 401) {
+        toast.warning("Session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const result = await response.json();
 

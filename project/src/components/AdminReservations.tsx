@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { getAuthHeaders } from "./authStorage";
+import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
+import { API_BASE_URL } from "../config";
 
 type Reservation = {
   id: number;
@@ -20,33 +22,29 @@ const statuses = ["Pending", "Confirmed", "Completed", "Cancelled"];
 
 function AdminReservations() {
   const toast = useToast();
+  const { logout } = useAuth();
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchEmail, setSearchEmail] = useState("");
 
-  const getApiUrl = () => {
-  if (
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1"
-  ) {
-    return "http://10.201.230.252:8000";
-  }
-
-  return import.meta.env.VITE_API_URL;
-};
-
-  // =========================
-  // AUTH HEADER
-  // Backend ke /admin/* routes ko login token chahiye
-  // (Depends(get_current_admin)). Token na bheja jaye to
-  // FastAPI "Not authenticated" bhej deta hai.
-  // =========================
   const fetchReservations = async () => {
     try {
-      const response = await fetch(`${getApiUrl()}/admin/reservations`, {
+      const response = await fetch(`${API_BASE_URL}/admin/reservations`, {
         headers: getAuthHeaders(),
       });
+
+      if (response.status === 401) {
+        toast.warning("Session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
+
       const data = await response.json();
+      if (!response.ok) {
+        toast.error(data.detail || "Unable to load reservations");
+        return;
+      }
+
       setReservations(Array.isArray(data) ? data : []);
     } catch {
       toast.error("Unable to load reservations");
@@ -62,7 +60,7 @@ function AdminReservations() {
   const updateStatus = async (reservationId: number, status: string) => {
     try {
       const response = await fetch(
-        `${getApiUrl()}/admin/reservations/${reservationId}/status?status=${encodeURIComponent(
+        `${API_BASE_URL}/admin/reservations/${reservationId}/status?status=${encodeURIComponent(
           status
         )}`,
         {

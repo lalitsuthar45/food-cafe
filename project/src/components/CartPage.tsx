@@ -28,9 +28,11 @@ import {
   ReceiptText,
   Truck,
 } from "lucide-react";
-import { getAuthHeaders, getAuthUser } from "./authStorage";
+import { getAuthHeaders } from "./authStorage";
+import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
 import OrderSuccessModal from "./OrderSuccessModal";
+import { API_BASE_URL } from "../config";
 
 export type CartItem = {
   id: number;
@@ -67,6 +69,7 @@ const UPI_ID_PATTERN = /^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z]{2,}$/;
 function CartPage({ cartItems, setCartItems }: CartPageProps) {
   const navigate = useNavigate();
   const toast = useToast();
+  const { currentUser, logout } = useAuth();
 
   const [fullName, setFullName] = useState("");
   // Email jaan-bujh kar khaali shuru hota hai (auto-fill nahi) —
@@ -156,20 +159,7 @@ function CartPage({ cartItems, setCartItems }: CartPageProps) {
     setUpiPaid(false);
   }, [grandTotal]);
 
-  // =========================
-  // API URL
-  // =========================
-
-  const getApiUrl = () => {
-    if (
-      window.location.hostname === "localhost" ||
-      window.location.hostname === "127.0.0.1"
-    ) {
-      return "http://10.201.230.252:8000";
-    }
-
-    return import.meta.env.VITE_API_URL;
-  };
+  // API Base URL from src/config.ts
 
   // =========================
   // AUTH HEADER
@@ -456,21 +446,17 @@ function CartPage({ cartItems, setCartItems }: CartPageProps) {
       return;
     }
 
-    const user = getAuthUser();
-
-    if (!user.email) {
-      toast.error("User not found. Please login again.");
+    if (!currentUser?.email) {
+      toast.error("Please log in again to place your order.");
+      navigate("/login", { state: { from: "/cart" } });
       return;
     }
 
     const cleanCardNumber = cardNumber.replace(/\s/g, "");
 
     const orderData = {
-      user_email: user.email,
+      user_email: currentUser.email,
       customer_name: fullName,
-      // Order-specific contact email (editable here, prefilled
-      // from the logged-in account). Backends that don't use
-      // this field yet will simply ignore it.
       contact_email: email,
       phone: mobile,
       address,
@@ -506,7 +492,7 @@ function CartPage({ cartItems, setCartItems }: CartPageProps) {
 
     try {
       const response = await fetch(
-        `${getApiUrl()}/orders`,
+        `${API_BASE_URL}/orders`,
         {
           method: "POST",
           headers: {
@@ -516,6 +502,12 @@ function CartPage({ cartItems, setCartItems }: CartPageProps) {
           body: JSON.stringify(orderData),
         }
       );
+
+      if (response.status === 401) {
+        toast.warning("Session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const data = await response.json();
 

@@ -12,12 +12,11 @@ import {
   Plus,
 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
-import { getAuthHeaders, getAuthUser } from "./authStorage";
+import { useNavigate } from "react-router-dom";
+import { getAuthHeaders } from "./authStorage";
+import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
-
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  "https://pythonfastapi-production-f08a.up.railway.app";
+import { API_BASE_URL } from "../config";
 
 export type CartItem = {
   id: number;
@@ -1101,7 +1100,9 @@ export default function FullMenu({
   cartItems,
   setCartItems,
 }: FullMenuProps) {
+  const navigate = useNavigate();
   const appToast = useToast();
+  const { currentUser, executeGuardedAddToCart } = useAuth();
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
   const [sortBy, setSortBy] = useState<SortType>("default");
@@ -1164,50 +1165,71 @@ export default function FullMenu({
   // ==========================================
 
   const getCartQuantity = (id: number) => {
+    if (!currentUser) return 0;
     const cartItem = cartItems.find((ci) => ci.id === id);
     return cartItem ? cartItem.quantity : 0;
   };
 
   const addToCart = (item: FoodItem) => {
-    setCartItems((prevCartItems) => {
-      const existing = prevCartItems.find(
-        (cartItem) => cartItem.id === item.id
-      );
+    executeGuardedAddToCart(
+      {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        image: item.image,
+      },
+      () => {
+        setCartItems((prevCartItems) => {
+          const existing = prevCartItems.find(
+            (cartItem) => cartItem.id === item.id
+          );
 
-      if (existing) {
-        return prevCartItems.map((cartItem) =>
-          cartItem.id === item.id
-            ? {
-                ...cartItem,
-                quantity: cartItem.quantity + 1,
-                image: item.image,
-              }
-            : cartItem
-        );
+          if (existing) {
+            return prevCartItems.map((cartItem) =>
+              cartItem.id === item.id
+                ? {
+                    ...cartItem,
+                    quantity: cartItem.quantity + 1,
+                    image: item.image,
+                  }
+                : cartItem
+            );
+          }
+
+          return [
+            ...prevCartItems,
+            {
+              id: item.id,
+              name: item.name,
+              price: item.price,
+              image: item.image,
+              quantity: 1,
+            },
+          ];
+        });
+
+        showToast(`${item.name} added to cart`);
       }
-
-      return [
-        ...prevCartItems,
-        {
-          id: item.id,
-          name: item.name,
-          price: item.price,
-          image: item.image,
-          quantity: 1,
-        },
-      ];
-    });
-
-    showToast(`${item.name} added to cart`);
+    );
   };
 
   const increaseCartQuantity = (item: FoodItem) => {
-    setCartItems((prevCartItems) =>
-      prevCartItems.map((cartItem) =>
-        cartItem.id === item.id
-          ? { ...cartItem, quantity: cartItem.quantity + 1 }
-          : cartItem
-      )
+    executeGuardedAddToCart(
+      {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        image: item.image,
+      },
+      () => {
+        setCartItems((prevCartItems) =>
+          prevCartItems.map((cartItem) =>
+            cartItem.id === item.id
+              ? { ...cartItem, quantity: cartItem.quantity + 1 }
+              : cartItem
+          )
+        );
+      }
     );
   };
 
@@ -1234,15 +1256,16 @@ export default function FullMenu({
 
   const [favoriteKeys, setFavoriteKeys] = useState<string[]>([]);
   useEffect(() => {
-    const user = getAuthUser();
-
-    if (!user.email) return;
+    if (!currentUser?.email) {
+      setFavoriteKeys([]);
+      return;
+    }
 
     fetch(
-      `${API_URL}/favorites/${encodeURIComponent(user.email)}`,
+      `${API_BASE_URL}/favorites/${encodeURIComponent(currentUser.email)}`,
       { headers: getAuthHeaders() }
     )
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (Array.isArray(data)) {
           setFavoriteKeys(
@@ -1251,12 +1274,10 @@ export default function FullMenu({
         }
       })
       .catch(() => {});
-  }, []);
+  }, [currentUser?.email]);
 
   const toggleFavorite = async (item: FoodItem) => {
-    const user = getAuthUser();
-
-    if (!user.email) {
+    if (!currentUser?.email) {
       appToast.warning("Please login to save favorites");
       return;
     }
@@ -1267,7 +1288,7 @@ export default function FullMenu({
     try {
       if (isFavorited) {
         const response = await fetch(
-          `${API_URL}/favorites/${encodeURIComponent(foodKey)}`,
+          `${API_BASE_URL}/favorites/${encodeURIComponent(foodKey)}`,
           {
             method: "DELETE",
             headers: getAuthHeaders(),
@@ -1281,14 +1302,14 @@ export default function FullMenu({
           appToast.info("Removed from favorites");
         }
       } else {
-        const response = await fetch(`${API_URL}/favorites`, {
+        const response = await fetch(`${API_BASE_URL}/favorites`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             ...getAuthHeaders(),
           },
           body: JSON.stringify({
-            user_email: user.email,
+            user_email: currentUser.email,
             food_key: foodKey,
             food_name: item.name,
             price: item.price,
@@ -1304,6 +1325,21 @@ export default function FullMenu({
     } catch {
       appToast.error("Unable to update favorites");
     }
+  };
+
+  const openFoodDetail = (item: FoodItem) => {
+    navigate(`/food/fullmenu-${item.id}`, {
+      state: {
+        item: {
+          id: item.id,
+          name: item.name,
+          description: item.description,
+          price: item.price,
+          image: item.image,
+          category: item.category,
+        },
+      },
+    });
   };
 
   return (
@@ -1496,7 +1532,13 @@ export default function FullMenu({
 
               <article
                 key={item.id}
-                className="group glass-card hover-lift rounded-3xl overflow-hidden flex flex-col border border-orange-100/60 dark:border-slate-700/60"
+                onClick={() => openFoodDetail(item)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") openFoodDetail(item);
+                }}
+                className="group glass-card hover-lift rounded-3xl overflow-hidden flex flex-col border border-orange-100/60 dark:border-slate-700/60 cursor-pointer"
               >
 
                 {/* IMAGE */}
@@ -1528,7 +1570,10 @@ export default function FullMenu({
 
                   <button
                     type="button"
-                    onClick={() => toggleFavorite(item)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFavorite(item);
+                    }}
                     aria-label={
                       favoriteKeys.includes(`fullmenu-${item.id}`)
                         ? `Remove ${item.name} from favorites`
@@ -1582,7 +1627,10 @@ export default function FullMenu({
 
                   {/* ADD / QUANTITY STEPPER */}
 
-                  <div className="mt-auto">
+                  <div
+                    className="mt-auto"
+                    onClick={(e) => e.stopPropagation()}
+                  >
 
                     {getCartQuantity(item.id) === 0 ? (
 

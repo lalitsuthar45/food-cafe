@@ -1,63 +1,67 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { User, Mail, LogOut, Edit, Save, X, ShoppingBag } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "./Toast";
-
-type StoredUser = {
-  id?: number;
-  name?: string;
-  email?: string;
-};
+import { useAuth } from "./AuthContext";
+import { getAuthHeaders } from "./authStorage";
+import { API_BASE_URL } from "../config";
 
 function Profile() {
   const navigate = useNavigate();
   const toast = useToast();
-
-  const savedUser: StoredUser = JSON.parse(
-    localStorage.getItem("user") || "{}"
-  );
+  const { currentUser, updateCurrentUser, logout } = useAuth();
 
   const [isEditing, setIsEditing] = useState(false);
-  const [name, setName] = useState(savedUser.name || "");
-  const [email, setEmail] = useState(savedUser.email || "");
+  const [name, setName] = useState(currentUser?.name || "");
+  const [email, setEmail] = useState(currentUser?.email || "");
   const [loading, setLoading] = useState(false);
 
-  const getApiUrl = () => {
-  if (
-    window.location.hostname === "localhost" ||
-    window.location.hostname === "127.0.0.1"
-  ) {
-    return "http://10.201.230.252:8000";
-  }
+  useEffect(() => {
+    if (currentUser) {
+      setName(currentUser.name || "");
+      setEmail(currentUser.email || "");
+    }
+  }, [currentUser]);
 
-  return import.meta.env.VITE_API_URL;
-};
-
-  const logout = () => {
-    localStorage.clear();
-    navigate("/");
+  const handleLogout = () => {
+    logout({ redirectTo: "/" });
   };
 
   const handleUpdateProfile = async () => {
-    if (!name || !email) {
+    const cleanName = name.trim();
+    const cleanEmail = email.trim();
+
+    if (!cleanName || !cleanEmail) {
       toast.warning("Please fill all fields");
+      return;
+    }
+
+    if (!currentUser?.email) {
+      toast.error("Session expired. Please log in again.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const response = await fetch(`${getApiUrl()}/profile`, {
+      const response = await fetch(`${API_BASE_URL}/profile`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
+          ...getAuthHeaders(),
         },
         body: JSON.stringify({
-          old_email: savedUser.email,
-          name,
-          email,
+          old_email: currentUser.email,
+          name: cleanName,
+          email: cleanEmail,
         }),
       });
+
+      if (response.status === 401) {
+        toast.warning("Session expired. Please log in again.");
+        logout({ redirectTo: "/login", showNotice: false });
+        return;
+      }
 
       const data = await response.json();
 
@@ -66,13 +70,9 @@ function Profile() {
         return;
       }
 
-      localStorage.setItem("user", JSON.stringify(data.user));
-
+      updateCurrentUser(data.user, data.access_token);
       toast.success(data.message || "Profile updated successfully");
       setIsEditing(false);
-      setTimeout(() => {
-        window.location.reload();
-      }, 1000);
     } catch {
       toast.error("Unable to connect to server");
     } finally {
@@ -91,12 +91,12 @@ function Profile() {
           {!isEditing ? (
             <>
               <h1 className="text-3xl font-bold text-gray-800">
-                {savedUser.name || "User"}
+                {currentUser?.name || "User"}
               </h1>
 
               <p className="flex items-center gap-2 text-gray-600 mt-2">
                 <Mail size={18} />
-                {savedUser.email || "No email found"}
+                {currentUser?.email || "No email found"}
               </p>
             </>
           ) : (
@@ -122,7 +122,7 @@ function Profile() {
 
         <div className="mt-8 grid md:grid-cols-2 gap-4">
           <div
-            onClick={() => navigate("/orders")}
+            onClick={() => navigate("/my-orders")}
             className="bg-orange-50 p-5 rounded-2xl cursor-pointer hover:bg-orange-100 transition border border-orange-100"
           >
             <div className="flex items-center gap-3">
@@ -167,8 +167,8 @@ function Profile() {
               <button
                 onClick={() => {
                   setIsEditing(false);
-                  setName(savedUser.name || "");
-                  setEmail(savedUser.email || "");
+                  setName(currentUser?.name || "");
+                  setEmail(currentUser?.email || "");
                 }}
                 className="w-full bg-gray-600 text-white py-3 rounded-xl font-semibold flex items-center justify-center gap-2 hover:bg-gray-700"
               >
@@ -179,7 +179,7 @@ function Profile() {
           )}
 
           <button
-            onClick={logout}
+            onClick={handleLogout}
             className="w-full bg-red-600 text-white py-3 rounded-xl font-semibold flex items-center justify-center gap-2 hover:bg-red-700"
           >
             <LogOut size={20} />

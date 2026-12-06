@@ -1,17 +1,22 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   GoogleLogin,
   type CredentialResponse,
 } from "@react-oauth/google";
-import { Mail, Lock, Eye, EyeOff, Flame } from "lucide-react";
+import {
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  Flame,
+  ArrowLeft,
+  ShoppingBag,
+} from "lucide-react";
 
 import { useAuth } from "./AuthContext";
 import { useToast } from "./Toast";
-
-const API_URL =
-  import.meta.env.VITE_API_URL ||
-  "https://pythonfastapi-production-f08a.up.railway.app";
+import { API_BASE_URL } from "../config";
 
 type UserData = {
   id: number;
@@ -64,14 +69,18 @@ function clearAttempts() {
 
 function Loginpage() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const location = useLocation();
+  const { completeAuthSuccess, pendingAction } = useAuth();
   const toast = useToast();
+
+  const stateFrom = (location.state as { from?: string } | null)?.from || null;
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [taglineIndex, setTaglineIndex] = useState(0);
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
 
@@ -115,6 +124,7 @@ function Loginpage() {
   }, []);
 
   const isRateLimited = cooldownSeconds > 0;
+  const isBusy = loading || googleLoading;
 
   // =====================================================
   // SAVE AUTHENTICATION
@@ -122,13 +132,25 @@ function Loginpage() {
 
   const saveUser = (
     user: UserData,
-    accessToken: string,
-    _message: string
+    accessToken: string
   ) => {
-    login(user, accessToken, rememberMe);
     clearAttempts();
-    // Direct login into website without blocking alert
-    navigate("/home", { replace: true });
+    const { targetPath, resumedItem } = completeAuthSuccess(
+      user,
+      accessToken,
+      rememberMe,
+      stateFrom
+    );
+
+    if (resumedItem) {
+      toast.success(
+        `Welcome back! ${resumedItem.name} has been added to your cart.`
+      );
+    } else {
+      toast.success(`Welcome back, ${user.name || "Friend"}!`);
+    }
+
+    navigate(targetPath, { replace: true });
   };
 
   // =====================================================
@@ -138,6 +160,8 @@ function Loginpage() {
   const handleGoogleLogin = async (
     credentialResponse: CredentialResponse
   ) => {
+    if (isBusy) return;
+
     if (isRateLimited) {
       toast.warning(
         `Too many login attempts. Please try again in ${cooldownSeconds}s.`
@@ -150,10 +174,10 @@ function Loginpage() {
       return;
     }
 
-    setLoading(true);
+    setGoogleLoading(true);
 
     try {
-      const response = await fetch(`${API_URL}/google-login`, {
+      const response = await fetch(`${API_BASE_URL}/google-login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -175,14 +199,13 @@ function Loginpage() {
 
       saveUser(
         data.user,
-        data.access_token,
-        data.message || "Google Login Successful"
+        data.access_token
       );
     } catch (error) {
       console.error("Google Login Error:", error);
       toast.error("Unable to connect to server");
     } finally {
-      setLoading(false);
+      setGoogleLoading(false);
     }
   };
 
@@ -194,6 +217,7 @@ function Loginpage() {
     e: React.FormEvent<HTMLFormElement>
   ) => {
     e.preventDefault();
+    if (isBusy) return;
 
     if (isRateLimited) {
       toast.warning(
@@ -214,7 +238,7 @@ function Loginpage() {
     recordAttempt();
 
     try {
-      const response = await fetch(`${API_URL}/login`, {
+      const response = await fetch(`${API_BASE_URL}/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -237,8 +261,7 @@ function Loginpage() {
 
       saveUser(
         data.user,
-        data.access_token,
-        data.message || "Login successful"
+        data.access_token
       );
     } catch (error) {
       console.error("Login Error:", error);
@@ -269,14 +292,19 @@ function Loginpage() {
 
           <div className="relative z-10 max-w-md mx-auto lg:mx-0">
 
-            <div className="flex items-center gap-3 mb-10 fade-in-up" style={{ animationDelay: "0ms" }}>
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center font-bold shadow-lg">
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="flex items-center gap-3 mb-10 fade-in-up text-left group"
+              style={{ animationDelay: "0ms" }}
+            >
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-red-500 flex items-center justify-center font-bold shadow-lg group-hover:scale-105 transition">
                 S
               </div>
-              <span className="text-sm tracking-wide text-orange-200/80">
+              <span className="text-sm tracking-wide text-orange-200/80 group-hover:text-orange-100 transition">
                 Savory Haven
               </span>
-            </div>
+            </button>
 
             <h1
               className="font-display text-4xl sm:text-5xl leading-[1.08] mb-6 fade-in-up"
@@ -325,13 +353,41 @@ function Loginpage() {
             style={{ animationDelay: "120ms" }}
           >
 
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#7A6A5E] hover:text-orange-600 mb-6 transition"
+            >
+              <ArrowLeft size={16} />
+              Back to Home
+            </button>
+
             <h2 className="font-display text-3xl text-[#2A1810] mb-2">
               Welcome back
             </h2>
 
-            <p className="text-[#7A6A5E] mb-9">
+            <p className="text-[#7A6A5E] mb-6">
               Log in to order your favorite food.
             </p>
+
+            {pendingAction?.item && (
+              <div className="mb-6 flex items-center gap-3 p-3.5 rounded-2xl bg-orange-50 border border-orange-200 text-sm text-[#2A1810]">
+                <ShoppingBag size={18} className="text-orange-600 shrink-0" />
+                <span>
+                  Log in to add{" "}
+                  <strong className="text-orange-700">
+                    {pendingAction.item.name}
+                  </strong>{" "}
+                  to your cart automatically.
+                </span>
+              </div>
+            )}
+
+            {!pendingAction?.item && stateFrom && stateFrom !== "/" && (
+              <div className="mb-6 p-3 rounded-2xl bg-orange-50 border border-orange-200 text-xs sm:text-sm text-[#5C4A3D]">
+                Please log in to continue to your requested page.
+              </div>
+            )}
 
             {/* EMAIL */}
 
@@ -351,7 +407,7 @@ function Loginpage() {
                   placeholder="you@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  disabled={loading}
+                  disabled={isBusy}
                   autoComplete="email"
                   className="w-full pl-7 pb-3 bg-transparent border-b-2 border-[#E8DDD0] outline-none text-[#2A1810] placeholder:text-[#B8A896] focus:border-orange-500 transition-colors disabled:opacity-60"
                 />
@@ -376,7 +432,7 @@ function Loginpage() {
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  disabled={loading}
+                  disabled={isBusy}
                   autoComplete="current-password"
                   className="w-full pl-7 pr-9 pb-3 bg-transparent border-b-2 border-[#E8DDD0] outline-none text-[#2A1810] placeholder:text-[#B8A896] focus:border-orange-500 transition-colors disabled:opacity-60"
                 />
@@ -427,12 +483,14 @@ function Loginpage() {
 
             <button
               type="submit"
-              disabled={loading || isRateLimited}
+              disabled={isBusy || isRateLimited}
               className="relative w-full overflow-hidden bg-gradient-to-r from-orange-600 to-red-500 text-white py-3.5 rounded-2xl font-semibold shadow-lg shadow-orange-600/20 disabled:opacity-70 disabled:cursor-not-allowed group"
             >
               <span className="relative z-10">
                 {isRateLimited
                   ? `Try again in ${cooldownSeconds}s`
+                  : googleLoading
+                  ? "Signing in with Google..."
                   : loading
                   ? "Logging in..."
                   : "Log in"}
@@ -454,11 +512,11 @@ function Loginpage() {
 
             <div
               className={`flex justify-center transition-all ${
-                isRateLimited
+                isRateLimited || isBusy
                   ? "opacity-40 blur-[1.5px] grayscale pointer-events-none select-none"
                   : ""
               }`}
-              aria-disabled={isRateLimited}
+              aria-disabled={isRateLimited || isBusy}
             >
               <GoogleLogin
                 onSuccess={handleGoogleLogin}
@@ -478,8 +536,10 @@ function Loginpage() {
               New to Savory Haven?{" "}
               <button
                 type="button"
-                onClick={() => navigate("/register")}
-                disabled={loading}
+                onClick={() =>
+                  navigate("/register", { state: location.state })
+                }
+                disabled={isBusy}
                 className="text-orange-600 font-semibold hover:text-orange-700 disabled:opacity-50"
               >
                 Create an account

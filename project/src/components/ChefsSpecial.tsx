@@ -2,6 +2,8 @@ import { useNavigate } from "react-router-dom";
 import { Minus, Plus, ShoppingCart, ArrowRight, Flame } from "lucide-react";
 import type { CartItem, FoodItem } from "./FullMenu";
 import { fullMenuItems } from "./FullMenu";
+import { useAuth } from "./AuthContext";
+import { useToast } from "./Toast";
 
 // =========================================================
 // CHEF'S SPECIAL
@@ -25,30 +27,54 @@ type Props = {
 
 export default function ChefsSpecial({ cartItems, setCartItems }: Props) {
   const navigate = useNavigate();
+  const { currentUser, executeGuardedAddToCart } = useAuth();
+  const toast = useToast();
 
   const getQuantity = (id: number) => {
+    if (!currentUser) return 0;
     const cartItem = cartItems.find((ci) => ci.id === id);
     return cartItem ? cartItem.quantity : 0;
   };
 
   const addToCart = (item: FoodItem) => {
-    setCartItems((prev) => {
-      const existing = prev.find((ci) => ci.id === item.id);
-      if (existing) {
-        return prev.map((ci) =>
-          ci.id === item.id ? { ...ci, quantity: ci.quantity + 1 } : ci
-        );
+    executeGuardedAddToCart(
+      {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        image: item.image,
+      },
+      () => {
+        setCartItems((prev) => {
+          const existing = prev.find((ci) => ci.id === item.id);
+          if (existing) {
+            return prev.map((ci) =>
+              ci.id === item.id ? { ...ci, quantity: ci.quantity + 1 } : ci
+            );
+          }
+          return [
+            ...prev,
+            { id: item.id, name: item.name, price: item.price, image: item.image, quantity: 1 },
+          ];
+        });
+        toast.success(`${item.name} added to cart`);
       }
-      return [
-        ...prev,
-        { id: item.id, name: item.name, price: item.price, image: item.image, quantity: 1 },
-      ];
-    });
+    );
   };
 
   const increaseQuantity = (item: FoodItem) => {
-    setCartItems((prev) =>
-      prev.map((ci) => (ci.id === item.id ? { ...ci, quantity: ci.quantity + 1 } : ci))
+    executeGuardedAddToCart(
+      {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        image: item.image,
+      },
+      () => {
+        setCartItems((prev) =>
+          prev.map((ci) => (ci.id === item.id ? { ...ci, quantity: ci.quantity + 1 } : ci))
+        );
+      }
     );
   };
 
@@ -179,7 +205,7 @@ export default function ChefsSpecial({ cartItems, setCartItems }: Props) {
 
         <div className="text-center mt-10">
           <button
-            onClick={() => navigate("/fullmenu")}
+            onClick={() => navigate("/menu")}
             className="group inline-flex items-center gap-2 px-7 py-3 rounded-full border-2 border-orange-200 text-orange-700 font-bold hover:bg-orange-50 transition-all"
           >
             View Full Menu

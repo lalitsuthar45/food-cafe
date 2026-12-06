@@ -8,6 +8,10 @@ import {
   Flame,
 } from "lucide-react";
 import type { CartItem } from "./FullMenu";
+import { fullMenuItems } from "./FullMenu";
+import { allHomeMenuItems } from "../data/homeMenuItems";
+import { useAuth } from "./AuthContext";
+import { useToast } from "./Toast";
 
 type FoodDetailItem = {
   id: number;
@@ -25,16 +29,38 @@ type FoodDetailProps = {
   setCartItems: React.Dispatch<React.SetStateAction<CartItem[]>>;
 };
 
+function resolveFoodByKey(foodKey?: string): FoodDetailItem | undefined {
+  if (!foodKey) return undefined;
+  if (foodKey.startsWith("fullmenu-")) {
+    const id = parseInt(foodKey.replace("fullmenu-", ""), 10);
+    return fullMenuItems.find((fi) => fi.id === id);
+  }
+  if (foodKey.startsWith("menu-")) {
+    const id = parseInt(foodKey.replace("menu-", ""), 10);
+    return allHomeMenuItems.find((hi) => hi.id === id);
+  }
+  const numeric = parseInt(foodKey, 10);
+  if (!Number.isNaN(numeric)) {
+    return (
+      allHomeMenuItems.find((hi) => hi.id === numeric) ||
+      fullMenuItems.find((fi) => fi.id === numeric)
+    );
+  }
+  return undefined;
+}
+
 function FoodDetail({ cartItems, setCartItems }: FoodDetailProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { foodKey } = useParams();
+  const { currentUser, executeGuardedAddToCart } = useAuth();
+  const toast = useToast();
 
-  // Item data seedha navigation state se aati hai (jab card pe
-  // click kiya jata hai). Agar koi seedha is URL pe aa jaye
-  // (refresh, direct link), to state khaali hoga.
-  const item = (location.state as { item?: FoodDetailItem } | null)
+  // Look up from navigation state first, fallback to catalog by foodKey
+  // so direct links, refreshes, and post-login redirects always work.
+  const stateItem = (location.state as { item?: FoodDetailItem } | null)
     ?.item;
+  const item = stateItem || resolveFoodByKey(foodKey);
 
   // =========================================================
   // ITEM NAHI MILA (direct URL access / refresh)
@@ -52,7 +78,7 @@ function FoodDetail({ cartItems, setCartItems }: FoodDetailProps) {
         </p>
 
         <button
-          onClick={() => navigate("/home")}
+          onClick={() => navigate("/menu")}
           className="bg-orange-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-orange-700 transition"
         >
           Back to Menu
@@ -61,7 +87,9 @@ function FoodDetail({ cartItems, setCartItems }: FoodDetailProps) {
     );
   }
 
-  const cartItem = cartItems.find((ci) => ci.id === item.id);
+  const cartItem = currentUser
+    ? cartItems.find((ci) => ci.id === item.id)
+    : undefined;
   const quantityInCart = cartItem ? cartItem.quantity : 0;
 
   // =========================================================
@@ -69,37 +97,58 @@ function FoodDetail({ cartItems, setCartItems }: FoodDetailProps) {
   // =========================================================
 
   const addToCart = () => {
-    setCartItems((prev) => {
-      const existing = prev.find((ci) => ci.id === item.id);
+    executeGuardedAddToCart(
+      {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        image: item.image,
+      },
+      () => {
+        setCartItems((prev) => {
+          const existing = prev.find((ci) => ci.id === item.id);
 
-      if (existing) {
-        return prev.map((ci) =>
-          ci.id === item.id
-            ? { ...ci, quantity: ci.quantity + 1 }
-            : ci
-        );
+          if (existing) {
+            return prev.map((ci) =>
+              ci.id === item.id
+                ? { ...ci, quantity: ci.quantity + 1 }
+                : ci
+            );
+          }
+
+          return [
+            ...prev,
+            {
+              id: item.id,
+              name: item.name,
+              price: item.price,
+              image: item.image,
+              quantity: 1,
+            },
+          ];
+        });
+        toast.success(`${item.name} added to cart`);
       }
-
-      return [
-        ...prev,
-        {
-          id: item.id,
-          name: item.name,
-          price: item.price,
-          image: item.image,
-          quantity: 1,
-        },
-      ];
-    });
+    );
   };
 
   const increaseQuantity = () => {
-    setCartItems((prev) =>
-      prev.map((ci) =>
-        ci.id === item.id
-          ? { ...ci, quantity: ci.quantity + 1 }
-          : ci
-      )
+    executeGuardedAddToCart(
+      {
+        id: item.id,
+        name: item.name,
+        price: item.price,
+        image: item.image,
+      },
+      () => {
+        setCartItems((prev) =>
+          prev.map((ci) =>
+            ci.id === item.id
+              ? { ...ci, quantity: ci.quantity + 1 }
+              : ci
+          )
+        );
+      }
     );
   };
 
