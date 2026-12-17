@@ -73,9 +73,13 @@ function Loginpage() {
   const { completeAuthSuccess, pendingAction } = useAuth();
   const toast = useToast();
 
-  const stateFrom = (location.state as { from?: string } | null)?.from || null;
+  const locState = (location.state as {
+    from?: string;
+    resetEmail?: string;
+  } | null);
+  const stateFrom = locState?.from || null;
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(locState?.resetEmail || "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -417,9 +421,26 @@ function Loginpage() {
             {/* PASSWORD */}
 
             <div className="mb-4">
-              <label className="block text-sm font-medium text-[#5C4A3D] mb-2">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-sm font-medium text-[#5C4A3D]">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate("/forgot-password", {
+                      state: {
+                        from: stateFrom,
+                        prefillEmail: email.trim(),
+                      },
+                    })
+                  }
+                  disabled={isBusy}
+                  className="text-xs font-semibold text-orange-600 hover:text-orange-700 disabled:opacity-50 transition"
+                >
+                  Forgot password?
+                </button>
+              </div>
 
               <div className="relative field-wrap">
                 <Lock

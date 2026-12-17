@@ -39,7 +39,14 @@ export function getSafeRedirectPath(
 
   const pathOnly = trimmed.split("?")[0].split("#")[0];
   if (pathOnly.includes(":")) return fallback;
-  if (pathOnly === "/login" || pathOnly === "/register") return fallback;
+  if (
+    pathOnly === "/login" ||
+    pathOnly === "/register" ||
+    pathOnly === "/forgot-password" ||
+    pathOnly === "/reset-password"
+  ) {
+    return fallback;
+  }
 
   return trimmed;
 }

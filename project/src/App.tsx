@@ -59,6 +59,14 @@ const FoodDetail = lazy(
   () => import("./components/FoodDetail")
 );
 
+const ForgotPasswordPage = lazy(
+  () => import("./components/ForgotPasswordPage")
+);
+
+const ResetPasswordPage = lazy(
+  () => import("./components/ResetPasswordPage")
+);
+
 // =========================================================
 // TYPES
 // =========================================================
@@ -440,6 +448,20 @@ function AppRoutes() {
                 <Registerpage />
               </GuestOnlyRoute>
             }
+          />
+
+          <Route
+            path="/forgot-password"
+            element={
+              <GuestOnlyRoute>
+                <ForgotPasswordPage />
+              </GuestOnlyRoute>
+            }
+          />
+
+          <Route
+            path="/reset-password"
+            element={<ResetPasswordPage />}
           />
 
           {/* PROTECTED USER ROUTES */}
